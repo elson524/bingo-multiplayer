@@ -53,6 +53,7 @@
     <ul id="players" class="players"></ul>
     <label id="ivWrap" class="hide">Interval <select id="interval"><option value="5000">5 sec</option><option value="8000" selected>8 sec</option><option value="12000">12 sec</option><option value="15000">15 sec</option><option value="20000">20 sec</option></select></label>
     <button id="start" class="hide">Start game</button>
+    <span id="ctrl" class="hide"><button id="pause">⏸ Stop</button> <button id="resume" class="hide">▶ Resume</button> <button id="restart">🔄 Restart</button></span>
     <div id="msg" class="win"></div>
     <div id="game" class="hide">
       <div class="ball" id="ball">–</div>
@@ -137,6 +138,9 @@ const nm = () => $('name').value.trim() || 'Player';
 $('create').onclick = () => connect({ type: 'create', name: nm() });
 $('join').onclick = () => connect({ type: 'join', name: nm(), code: $('code').value.trim() });
 $('interval').onchange = () => { if (state && state.started) ws.send(JSON.stringify({ type: 'interval', interval: +$('interval').value })); };
+$('pause').onclick = () => ws.send(JSON.stringify({ type: 'pause' }));
+$('resume').onclick = () => ws.send(JSON.stringify({ type: 'resume' }));
+$('restart').onclick = () => { if (confirm('Restart the game with new cards?')) ws.send(JSON.stringify({ type: 'restart' })); };
 $('start').onclick = () => ws.send(JSON.stringify({ type: 'start', interval: +$('interval').value }));
 $('bingo').onclick = () => ws.send(JSON.stringify({ type: 'bingo' }));
 $('copy').onclick = async () => {
@@ -172,6 +176,9 @@ function render() {
   const isHost = state.host === myId;
   $('start').classList.toggle('hide', !(isHost && !state.started));
   $('ivWrap').classList.toggle('hide', !isHost);
+  $('ctrl').classList.toggle('hide', !(isHost && state.started));
+  $('pause').classList.toggle('hide', !!state.paused);
+  $('resume').classList.toggle('hide', !state.paused);
   $('start').textContent = state.over ? 'Play again' : 'Start game';
   $('game').classList.toggle('hide', !(state.started || state.over || card.length));
   const last = state.called[state.called.length - 1];
@@ -181,7 +188,7 @@ function render() {
   $('bingo').disabled = !state.started;
   $('msg').textContent = state.over
     ? (state.winner ? '🏆 ' + state.winner + ' got BINGO!' : 'All numbers called. No winner.')
-    : (state.started ? '' : 'Waiting for the host to start…');
+    : (state.started ? (state.paused ? '⏸ Game paused by host' : '') : 'Waiting for the host to start…');
   drawCard();
 }
 </script>

@@ -84,7 +84,7 @@ const hasBingo = (p, called) =>
 
 function view(r) {
   return {
-    type: 'state', code: r.code, started: r.started, over: r.over, winner: r.winner,
+    type: 'state', code: r.code, started: r.started, paused: !!r.paused, over: r.over, winner: r.winner,
     host: r.players[0]?.id, called: r.called,
     players: r.players.map(p => ({ id: p.id, name: p.name, wins: p.wins, online: p.ws.readyState === 1 }))
   };
@@ -98,7 +98,7 @@ function sendCard(r, p) { send(p.ws, { type: 'card', card: p.card, marks: [...p.
 
 function stop(r) { clearInterval(r.timer); r.timer = null; }
 function callNext(r) {
-  if (!r.started || r.over) return stop(r);
+  if (!r.started || r.over || r.paused) return stop(r);
   if (!r.pool.length) { r.started = false; r.over = true; r.winner = null; stop(r); return broadcast(r); }
   r.called.push(r.pool.pop());
   broadcast(r);
@@ -127,7 +127,7 @@ wss.on('connection', ws => {
       send(ws, { type: 'joined', id: ws.pid }); sendCard(r, p); broadcast(r);
     } else if (r && m.type === 'start') {
       if (r.players[0].id !== ws.pid || r.started) return;
-      r.started = true; r.over = false; r.winner = null; r.called = [];
+      r.started = true; r.paused = false; r.over = false; r.winner = null; r.called = [];
       r.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
       r.players.forEach(p => { p.card = makeCard(); p.marks = new Set(); sendCard(r, p); });
       const ms = [5000, 8000, 12000, 15000, 20000].includes(+m.interval) ? +m.interval : CALL_MS;
@@ -136,7 +136,20 @@ wss.on('connection', ws => {
     } else if (r && m.type === 'interval') {
       if (r.players[0].id !== ws.pid || !r.started || r.over) return;
       if (![5000, 8000, 12000, 15000, 20000].includes(+m.interval)) return;
-      r.ms = +m.interval; stop(r); r.timer = setInterval(() => callNext(r), r.ms);
+      r.ms = +m.interval; if (!r.paused) { stop(r); r.timer = setInterval(() => callNext(r), r.ms); }
+    } else if (r && m.type === 'pause') {
+      if (r.players[0].id !== ws.pid || !r.started || r.over || r.paused) return;
+      r.paused = true; stop(r); broadcast(r);
+    } else if (r && m.type === 'resume') {
+      if (r.players[0].id !== ws.pid || !r.started || r.over || !r.paused) return;
+      r.paused = false; stop(r); r.timer = setInterval(() => callNext(r), r.ms || CALL_MS); broadcast(r);
+    } else if (r && m.type === 'restart') {
+      if (r.players[0].id !== ws.pid || !r.started) return;
+      r.paused = false; r.over = false; r.winner = null; r.called = [];
+      r.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
+      r.players.forEach(p => { p.card = makeCard(); p.marks = new Set(); sendCard(r, p); });
+      stop(r); r.timer = setInterval(() => callNext(r), r.ms || CALL_MS);
+      broadcast(r); callNext(r);
     } else if (r && m.type === 'mark') {
       const p = r.players.find(x => x.id === ws.pid);
       const n = m.number;
