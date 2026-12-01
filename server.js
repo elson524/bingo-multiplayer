@@ -8,7 +8,40 @@ const MAX = 10;
 const CALL_MS = parseInt(process.env.CALL_MS, 10) || 8000; // gap between calls
 const rooms = {};
 
+const https = require('https');
+const TTS_NICK = {1:'Unat',2:'Cavite',3:'Kulot',6:'Seksi',7:'Palakol',8:'Otso Walo Eight',9:'Bulag',10:'Dyeskopo',11:'Uhog',13:'Hudas',14:'Adik',15:'Sweldo',16:'Sweet',18:'Debut',21:'Pilay',22:'Madreng nakaluhod',23:'Jordan',24:'Kobe',32:'Tarantado',33:'Doble kulot',38:'Pumuputok na mahina',43:'Poultry',44:'Gamot',45:'Pumuputok na malakas',48:'Muret',50:'Pera',54:'Highway',55:'Sardinas',56:'Bumbay',60:'Buntis',66:'Siksik',69:'Baliktaran',70:'Kalbo',75:'Matanda'};
+const ttsCache = {};
+function gfetch(text, lang) {
+  return new Promise((resolve, reject) => {
+    const u = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
+    https.get(u, { headers: { 'User-Agent': 'Mozilla/5.0' } }, up => {
+      if (up.statusCode !== 200) { up.resume(); return reject(new Error('upstream ' + up.statusCode)); }
+      const chunks = [];
+      up.on('data', c => chunks.push(c));
+      up.on('end', () => resolve(Buffer.concat(chunks)));
+    }).on('error', reject);
+  });
+}
+// Proxy to Google Translate TTS (unofficial). n=1..75.
+// mode=en: number spoken in English, nickname spoken in Tagalog (two clips joined).
+function tts(req, res) {
+  const q = new URL(req.url, 'http://x').searchParams;
+  const n = parseInt(q.get('n'), 10);
+  const en = q.get('mode') === 'en';
+  if (!(n >= 1 && n <= 75)) { res.writeHead(400); return res.end('bad n'); }
+  const key = (en ? 'en' : 'tl') + n;
+  const send = b => { res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400' }); res.end(b); };
+  if (ttsCache[key]) return send(ttsCache[key]);
+  const L = 'BINGO'[Math.floor((n - 1) / 15)];
+  const jobs = en
+    ? [gfetch(L + ' ' + n, 'en')].concat(TTS_NICK[n] ? [gfetch(TTS_NICK[n], 'tl')] : [])
+    : [gfetch(L + ' ' + n + (TTS_NICK[n] ? '. ' + TTS_NICK[n] : ''), 'tl')];
+  Promise.all(jobs).then(parts => { const b = Buffer.concat(parts); ttsCache[key] = b; send(b); })
+    .catch(() => { res.writeHead(502); res.end('upstream error'); });
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url.startsWith('/tts')) return tts(req, res);
   fs.readFile(path.join(__dirname, 'public', 'index.html'), (e, d) => {
     if (e) { res.writeHead(500); return res.end('error'); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -97,8 +130,13 @@ wss.on('connection', ws => {
       r.started = true; r.over = false; r.winner = null; r.called = [];
       r.pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
       r.players.forEach(p => { p.card = makeCard(); p.marks = new Set(); sendCard(r, p); });
-      stop(r); r.timer = setInterval(() => callNext(r), CALL_MS);
+      const ms = [5000, 8000, 12000, 15000, 20000].includes(+m.interval) ? +m.interval : CALL_MS;
+      r.ms = ms; stop(r); r.timer = setInterval(() => callNext(r), ms);
       broadcast(r); callNext(r);
+    } else if (r && m.type === 'interval') {
+      if (r.players[0].id !== ws.pid || !r.started || r.over) return;
+      if (![5000, 8000, 12000, 15000, 20000].includes(+m.interval)) return;
+      r.ms = +m.interval; stop(r); r.timer = setInterval(() => callNext(r), r.ms);
     } else if (r && m.type === 'mark') {
       const p = r.players.find(x => x.id === ws.pid);
       const n = m.number;

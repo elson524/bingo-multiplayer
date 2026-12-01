@@ -51,6 +51,7 @@
     <div>Room <b id="rc"></b></div>
     <div class="share"><input id="link" readonly><button id="copy">Share Link</button></div>
     <ul id="players" class="players"></ul>
+    <label id="ivWrap" class="hide">Interval <select id="interval"><option value="5000">5 sec</option><option value="8000" selected>8 sec</option><option value="12000">12 sec</option><option value="15000">15 sec</option><option value="20000">20 sec</option></select></label>
     <button id="start" class="hide">Start game</button>
     <div id="msg" class="win"></div>
     <div id="game" class="hide">
@@ -83,6 +84,8 @@ function loadVoices() {
   const fil = vs.filter(isFil);
   sel.innerHTML = '';
   sel.add(new Option(fil.length ? 'Auto (Filipino)' : 'Auto (no Filipino voice found)', 'auto'));
+  sel.add(new Option('Tagalog (Google, online)', 'google'));
+  sel.add(new Option('Filipino (Google, English numbers)', 'google-en'));
   vs.forEach(v => sel.add(new Option(v.name + ' (' + v.lang + ')', v.name)));
   sel.value = [...sel.options].some(o => o.value === voiceName) ? voiceName : 'auto';
 }
@@ -102,7 +105,7 @@ $('voice').onchange = () => { voiceName = $('voice').value; localStorage.setItem
 let clipAudio = null;
 function speak(n) {
   if (muted) return;
-  try { if (clipAudio) clipAudio.pause(); clipAudio = new Audio('audio/' + n + '.mp3'); clipAudio.playbackRate = rate / 0.9; clipAudio.onerror = () => speakTTS(n); clipAudio.play().catch(() => speakTTS(n)); } catch (e) { speakTTS(n); }
+  try { if (clipAudio) clipAudio.pause(); clipAudio = new Audio(voiceName === 'google' ? 'tts?n=' + n : voiceName === 'google-en' ? 'tts?mode=en&n=' + n : 'audio/' + n + '.mp3'); clipAudio.playbackRate = rate / 0.9; clipAudio.onerror = () => speakTTS(n); clipAudio.play().catch(() => speakTTS(n)); } catch (e) { speakTTS(n); }
 }
 function speakTTS(n) {
   if (muted || !('speechSynthesis' in window)) return;
@@ -133,7 +136,8 @@ function connect(first) {
 const nm = () => $('name').value.trim() || 'Player';
 $('create').onclick = () => connect({ type: 'create', name: nm() });
 $('join').onclick = () => connect({ type: 'join', name: nm(), code: $('code').value.trim() });
-$('start').onclick = () => ws.send(JSON.stringify({ type: 'start' }));
+$('interval').onchange = () => { if (state && state.started) ws.send(JSON.stringify({ type: 'interval', interval: +$('interval').value })); };
+$('start').onclick = () => ws.send(JSON.stringify({ type: 'start', interval: +$('interval').value }));
 $('bingo').onclick = () => ws.send(JSON.stringify({ type: 'bingo' }));
 $('copy').onclick = async () => {
   const url = $('link').value;
@@ -167,6 +171,7 @@ function render() {
     `<li>${p.name}${p.id === state.host ? ' 👑' : ''}${p.id === myId ? ' (you)' : ''} — wins: ${p.wins}${p.online ? '' : ' (offline)'}</li>`).join('');
   const isHost = state.host === myId;
   $('start').classList.toggle('hide', !(isHost && !state.started));
+  $('ivWrap').classList.toggle('hide', !isHost);
   $('start').textContent = state.over ? 'Play again' : 'Start game';
   $('game').classList.toggle('hide', !(state.started || state.over || card.length));
   const last = state.called[state.called.length - 1];
