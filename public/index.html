@@ -33,6 +33,11 @@
 <body>
 <div class="box">
   <h1>🎱 Multiplayer Bingo</h1>
+  <div class="vc" style="font-size:14px;margin:6px 0">
+    <button id="mute" type="button">🔊 Voice on</button>
+    <label>Speed <select id="speed"><option value="0.7">Slow</option><option value="0.9">Normal</option><option value="1.2">Fast</option></select></label>
+    <label>Voice <select id="voice"></select></label>
+  </div>
   <div id="lobby">
     <div><input id="name" placeholder="Your name" maxlength="12"></div>
     <div><button id="create">Create room</button></div>
@@ -62,6 +67,49 @@ let ws, myId, state = null, card = [], marks = new Set();
 const qRoom = new URLSearchParams(location.search).get('room');
 if (qRoom) $('code').value = qRoom.toUpperCase().slice(0, 4);
 
+const NICK = {1:'Unat',2:'Cavite',3:'Kulot',6:'Seksi',7:'Palakol',8:'Otso Walo Eight',9:'Bulag',10:'Dyeskopo',11:'Uhog',13:'Hudas',14:'Adik',15:'Sweldo',16:'Sweet',18:'Debut',21:'Pilay',22:'Madreng nakaluhod',23:'Jordan',24:'Kobe',32:'Tarantado',33:'Doble kulot',38:'Pumuputok... na mahina',43:'Poultry',44:'Gamot',45:'Pumuputok... na malakas',48:'Muret',50:'Pera',54:'Highway',55:'Sardinas',56:'Bumbay',60:'Buntis',66:'Siksik',69:'Baliktaran',70:'Kalbo',75:'Matanda'};
+let spoken = -1;
+let muted = localStorage.getItem('bingoMuted') === '1';
+let rate = parseFloat(localStorage.getItem('bingoRate') || '0.9');
+let voiceName = localStorage.getItem('bingoVoice') || 'auto';
+const isFil = v => /^(fil|tl)([-_]|$)/i.test(v.lang);
+function loadVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices();
+  const sel = $('voice');
+  const fil = vs.filter(isFil);
+  sel.innerHTML = '';
+  sel.add(new Option(fil.length ? 'Auto (Filipino)' : 'Auto (no Filipino voice found)', 'auto'));
+  vs.forEach(v => sel.add(new Option(v.name + ' (' + v.lang + ')', v.name)));
+  sel.value = [...sel.options].some(o => o.value === voiceName) ? voiceName : 'auto';
+}
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  if (voiceName !== 'auto') return vs.find(v => v.name === voiceName) || null;
+  return vs.find(isFil) || null;
+}
+function refreshMute() { $('mute').textContent = muted ? '🔇 Voice off' : '🔊 Voice on'; }
+if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = loadVoices; loadVoices(); }
+$('speed').value = String(rate);
+if (![...$('speed').options].some(o => o.value === $('speed').value)) { rate = 0.9; $('speed').value = '0.9'; }
+refreshMute();
+$('mute').onclick = () => { muted = !muted; localStorage.setItem('bingoMuted', muted ? '1' : '0'); if (muted && 'speechSynthesis' in window) speechSynthesis.cancel(); refreshMute(); };
+$('speed').onchange = () => { rate = parseFloat($('speed').value); localStorage.setItem('bingoRate', rate); };
+$('voice').onchange = () => { voiceName = $('voice').value; localStorage.setItem('bingoVoice', voiceName); };
+function speak(n) {
+  if (muted || !('speechSynthesis' in window)) return;
+  const L = 'BINGO'[Math.floor((n - 1) / 15)];
+  const u = new SpeechSynthesisUtterance(L + ' ' + n + (NICK[n] ? '. ' + NICK[n] : ''));
+  const v = pickVoice();
+  if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'fil-PH'; }
+  u.rate = rate;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function announce() {
+  const c = state.called;
+  if (spoken === -1 || c.length < spoken) spoken = c.length;
+  else if (c.length > spoken) { spoken = c.length; speak(c[c.length - 1]); }
+}
 function connect(first) {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => ws.send(JSON.stringify(first));
@@ -70,7 +118,7 @@ function connect(first) {
     if (m.type === 'error') $('err').textContent = m.msg;
     else if (m.type === 'joined') { myId = m.id; $('err').textContent = ''; }
     else if (m.type === 'card') { card = m.card; marks = new Set(m.marks); drawCard(); }
-    else if (m.type === 'state') { state = m; render(); }
+    else if (m.type === 'state') { state = m; announce(); render(); }
   };
   ws.onclose = () => { if (state) $('err').textContent = 'Disconnected. Reload to rejoin.'; };
 }
