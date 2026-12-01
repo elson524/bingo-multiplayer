@@ -27,6 +27,8 @@
   .players li{padding:3px}
   .share{display:flex;justify-content:center;align-items:center}
   .share input{width:230px;font-size:13px}
+  .calltext{font-size:20px;font-weight:700;color:#fde68a;min-height:30px;margin:4px 0}
+  .calltext small{display:block;font-size:15px;color:#fff;opacity:.85}
   .win{font-size:22px;color:#fde68a;font-weight:800;margin:8px}
 </style>
 </head>
@@ -53,6 +55,7 @@
     <div id="msg" class="win"></div>
     <div id="game" class="hide">
       <div class="ball" id="ball">–</div>
+      <div id="calltext" class="calltext"></div>
       <div class="recent" id="recent"></div>
       <div class="card" id="card"></div>
       <button id="bingo">BINGO!</button>
@@ -96,7 +99,12 @@ refreshMute();
 $('mute').onclick = () => { muted = !muted; localStorage.setItem('bingoMuted', muted ? '1' : '0'); if (muted && 'speechSynthesis' in window) speechSynthesis.cancel(); refreshMute(); };
 $('speed').onchange = () => { rate = parseFloat($('speed').value); localStorage.setItem('bingoRate', rate); };
 $('voice').onchange = () => { voiceName = $('voice').value; localStorage.setItem('bingoVoice', voiceName); };
+let clipAudio = null;
 function speak(n) {
+  if (muted) return;
+  try { if (clipAudio) clipAudio.pause(); clipAudio = new Audio('audio/' + n + '.mp3'); clipAudio.playbackRate = rate / 0.9; clipAudio.onerror = () => speakTTS(n); clipAudio.play().catch(() => speakTTS(n)); } catch (e) { speakTTS(n); }
+}
+function speakTTS(n) {
   if (muted || !('speechSynthesis' in window)) return;
   const L = 'BINGO'[Math.floor((n - 1) / 15)];
   const u = new SpeechSynthesisUtterance(L + ' ' + n + (NICK[n] ? '. ' + NICK[n] : ''));
@@ -163,6 +171,7 @@ function render() {
   $('game').classList.toggle('hide', !(state.started || state.over || card.length));
   const last = state.called[state.called.length - 1];
   $('ball').textContent = last ? 'BINGO'[Math.floor((last - 1) / 15)] + last : '–';
+  $('calltext').innerHTML = last ? ('BINGO'[Math.floor((last - 1) / 15)] + ' ' + last + (NICK[last] ? '<small>' + NICK[last] + '</small>' : '')) : '';
   $('recent').innerHTML = state.called.slice(-10, -1).reverse().map(n => `<span>${n}</span>`).join('');
   $('bingo').disabled = !state.started;
   $('msg').textContent = state.over

@@ -5,7 +5,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
 const MAX = 10;
-const CALL_MS = 4000;
+const CALL_MS = parseInt(process.env.CALL_MS, 10) || 8000; // gap between calls
 const rooms = {};
 
 const server = http.createServer((req, res) => {
